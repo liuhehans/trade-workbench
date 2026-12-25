@@ -1,0 +1,10 @@
+{
+  "name": "trade-docs-workbench",
+  "version": "1.0.0",
+  "private": true,
+  "description": "外贸单证调度台：团队共享中转服务（免个人令牌，数据仍存 GitHub 私有仓库）",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
