@@ -1,8 +1,16 @@
 const UNKNOWN = '【待人工核对】';
 const STORAGE_KEY = 'ftw_github_config_v1';
+const PROXY_KEY = 'ftw_proxy_config_v1';
 const SYNC_KEY = 'ftw_sync_config_v1';
 const STATES = ['已有', '缺失', '待补', '不适用'];
 const EXPORT_GROUP = ['报关单', '商业发票', '原产地证'];
+
+// 运行模式：托管在 GitHub Pages 时走「浏览器直连 GitHub」（各自填令牌）；
+// 托管在团队中转服务时走「同源 /api 接口」（成员只需团队访问口令）。
+const MODE = (location.protocol === 'http:' || location.protocol === 'https:') && !/(^|\.)github\.io$/i.test(location.hostname)
+  ? 'proxy'
+  : 'github';
+let proxyInfo = null;
 
 const FIELDS = [
   { key: 'category', label: '品类' },
@@ -85,8 +93,23 @@ function cfg() {
   catch { return {}; }
 }
 function saveCfg(c) { localStorage.setItem(STORAGE_KEY, JSON.stringify(c)); }
-function isConfigured() { const c = cfg(); return !!(c.owner && c.repo && c.token); }
-function branch() { return cfg().branch || 'main'; }
+function proxyCfg() {
+  try { return JSON.parse(localStorage.getItem(PROXY_KEY) || '{}'); }
+  catch { return {}; }
+}
+function saveProxyCfg(c) { localStorage.setItem(PROXY_KEY, JSON.stringify(c)); }
+function isConfigured() {
+  if (MODE === 'proxy') return !!proxyCfg().code;
+  const c = cfg();
+  return !!(c.owner && c.repo && c.token);
+}
+function branch() {
+  if (MODE === 'proxy') return proxyInfo?.branch || 'main';
+  return cfg().branch || 'main';
+}
+function repoOwner() { return MODE === 'proxy' ? (proxyInfo?.owner || '') : (cfg().owner || ''); }
+function repoName() { return MODE === 'proxy' ? (proxyInfo?.repo || '') : (cfg().repo || ''); }
+function actor() { return MODE === 'proxy' ? (proxyCfg().name || '成员') : (cfg().owner || ''); }
 function syncCfg() {
   try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{"enabled":true,"interval":15}'); }
   catch { return { enabled: true, interval: 15 }; }
@@ -136,7 +159,46 @@ function fmtDate(s) {
   return String(s).slice(0, 10);
 }
 
+async function proxyApi(path, options = {}) {
+  const c = proxyCfg();
+  if (!c.code) throw new Error('请先在「连接与说明」填写团队访问口令');
+  const method = options.method || 'GET';
+  let url;
+  if (/^data\?/.test(path)) url = 'api/dir' + path.slice(4);
+  else if (path.startsWith('data/')) url = `api/file?name=${encodeURIComponent(decodeURIComponent(path.slice(5).split('?')[0]))}`;
+  else url = 'api/' + path;
+  const headers = { 'X-Team-Code': c.code };
+  if (options.body) headers['Content-Type'] = 'application/json';
+  const res = await fetch(url, { method, headers, body: options.body });
+  if (res.status === 409) { const e = new Error('CONFLICT'); e.status = 409; throw e; }
+  if (res.status === 404) { const e = new Error('NOT_FOUND'); e.status = 404; throw e; }
+  if (res.status === 401) { const e = new Error('访问口令不正确'); e.status = 401; throw e; }
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).message || ''; } catch { /* ignore */ }
+    const e = new Error(detail || `同步服务请求失败（${res.status}）`);
+    e.status = res.status;
+    throw e;
+  }
+  const text = await res.text();
+  return text ? JSON.parse(text) : {};
+}
+async function loadProxyInfo() {
+  const c = proxyCfg();
+  if (!c.code) return null;
+  const res = await fetch('api/info', { headers: { 'X-Team-Code': c.code } });
+  if (res.status === 401) throw new Error('访问口令不正确');
+  if (!res.ok) {
+    let detail = '';
+    try { detail = (await res.json()).message || ''; } catch { /* ignore */ }
+    throw new Error(detail || `无法连接同步服务（${res.status}）`);
+  }
+  proxyInfo = await res.json();
+  return proxyInfo;
+}
+
 async function github(path, options = {}) {
+  if (MODE === 'proxy') return proxyApi(path, options);
   const c = cfg();
   if (!c.owner || !c.repo || !c.token) throw new Error('请先在「连接与说明」填写 GitHub 配置');
   const url = `https://api.github.com/repos/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}/contents/${path}`;
@@ -258,8 +320,13 @@ async function fetchDir() {
 function updateSyncUi() {
   $('btnAutoSync').textContent = autoSyncOn() ? '自动同步：开' : '自动同步：关';
   $('btnAutoSync').setAttribute('aria-pressed', autoSyncOn() ? 'true' : 'false');
-  const c = cfg();
-  $('syncBadge').textContent = isConfigured() ? `已连接 ${c.owner}/${c.repo}${autoSyncOn() ? ' · 自动同步' : ''}` : '未连接 GitHub';
+  if (isConfigured()) {
+    $('syncBadge').textContent = MODE === 'proxy'
+      ? `已连接 · 团队共享${autoSyncOn() ? ' · 自动同步' : ''}`
+      : `已连接 ${cfg().owner}/${cfg().repo}${autoSyncOn() ? ' · 自动同步' : ''}`;
+  } else {
+    $('syncBadge').textContent = MODE === 'proxy' ? '未连接（需访问口令）' : '未连接 GitHub';
+  }
   $('syncBadge').className = 'badge ' + (isConfigured() ? 'badge-on' : 'badge-off');
   const line = $('syncStatusLine');
   if (line) line.textContent = isConfigured()
@@ -303,6 +370,7 @@ async function checkRemote(manual = false) {
 }
 async function loadRecords(prefetched) {
   if (!isConfigured()) { records = []; lastFingerprint = ''; remoteDirty = false; renderAll(); return; }
+  if (MODE === 'proxy' && !proxyInfo) await loadProxyInfo();
   const items = prefetched || await fetchDir();
   const files = items.filter((i) => i.type === 'file' && i.name.toLowerCase().endsWith('.json'));
   lastFingerprint = fingerprint(items);
@@ -316,10 +384,13 @@ async function loadRecords(prefetched) {
 }
 
 function renderAll() {
-  const c = cfg();
   updateSyncUi();
-  $('sideUser').textContent = isConfigured() ? `当前账号：${c.owner}` : '未连接 GitHub';
-  $('sideBackup').href = isConfigured() ? `https://github.com/${encodeURIComponent(c.owner)}/${encodeURIComponent(c.repo)}` : '#';
+  $('sideUser').textContent = isConfigured()
+    ? `当前账号：${actor()}`
+    : (MODE === 'proxy' ? '未填写访问口令' : '未连接 GitHub');
+  $('sideBackup').href = isConfigured() && repoOwner() && repoName()
+    ? `https://github.com/${encodeURIComponent(repoOwner())}/${encodeURIComponent(repoName())}`
+    : '#';
   renderOverview();
   renderTodo();
   renderLedger();
@@ -445,7 +516,9 @@ function renderLedger() {
   const list = ledgerRows();
   $('ledgerCount').textContent = `共 ${list.length} 条记录`;
   if (!isConfigured()) {
-    $('ledgerWrap').innerHTML = '<div class="empty">尚未连接 GitHub。请到「连接与说明」填写用户名、私有数据仓库名与个人访问令牌。</div>';
+    $('ledgerWrap').innerHTML = `<div class="empty">${MODE === 'proxy'
+      ? '尚未填写团队访问口令。请到「连接与说明」输入管理员提供的口令。'
+      : '尚未连接 GitHub。请到「连接与说明」填写用户名、私有数据仓库名与个人访问令牌。'}</div>`;
     return;
   }
   if (!list.length) {
@@ -579,8 +652,9 @@ function openEditor(rec) {
   DISPATCH_FIELDS.forEach((d) => { $(`d_${d.key}`).value = editing.dispatch[d.key] || ''; });
   buildStatusRows();
   $('btnDelete').style.display = rec ? 'inline-flex' : 'none';
-  $('linkHistory').style.display = rec && editing.__html_url ? 'inline-flex' : 'none';
-  if (rec && editing.__html_url) $('linkHistory').href = editing.__html_url.replace('/blob/', '/commits/');
+  const showHistory = MODE !== 'proxy' && rec && editing.__html_url;
+  $('linkHistory').style.display = showHistory ? 'inline-flex' : 'none';
+  if (showHistory) $('linkHistory').href = editing.__html_url.replace('/blob/', '/commits/');
   $('editorModal').classList.add('open');
   $('editorModal').setAttribute('aria-hidden', 'false');
 }
@@ -623,13 +697,13 @@ function applyApplicability() {
 }
 
 async function saveEditor(shaOverride) {
-  if (!isConfigured()) { toast('请先填写 GitHub 连接配置', true); return; }
+  if (!isConfigured()) { toast(MODE === 'proxy' ? '请先填写团队访问口令' : '请先填写 GitHub 连接配置', true); return; }
   const rec = collectEditor();
   const isNew = !editing.__sha;
   const fileName = editing.__fileName || safeFileName(rec.vehicle);
   rec.__fileName = fileName;
   rec.updatedAt = new Date().toISOString();
-  rec.updatedBy = cfg().owner;
+  rec.updatedBy = actor();
 
   const clean = {};
   FIELDS.forEach((f) => { clean[f.key] = rec[f.key]; });
@@ -657,7 +731,7 @@ async function saveEditor(shaOverride) {
     editing.__fileName = res.content.name;
     closeModal('editor');
     hideSyncNotice();
-    toast(isNew ? '已新建并保存到 GitHub' : '已保存到 GitHub');
+    toast(isNew ? '已新建并保存' : '已保存');
     await loadRecords();
   } catch (e) {
     if (e.status === 409) showConflict(rec, fileName);
@@ -667,7 +741,8 @@ async function saveEditor(shaOverride) {
 
 function showConflict(localRec, fileName) {
   conflictState = { localRec, fileName };
-  $('linkConflictHistory').href = `https://github.com/${encodeURIComponent(cfg().owner)}/${encodeURIComponent(cfg().repo)}/commits/${encodeURIComponent(branch())}/data/${encodeURIComponent(fileName)}`;
+  $('linkConflictHistory').href = `https://github.com/${encodeURIComponent(repoOwner())}/${encodeURIComponent(repoName())}/commits/${encodeURIComponent(branch())}/data/${encodeURIComponent(fileName)}`;
+  $('linkConflictHistory').style.display = MODE === 'proxy' ? 'none' : '';
   $('conflictDetail').textContent = `车次「${localRec.vehicle}」在你编辑期间已被他人更新，直接保存会覆盖对方改动。建议先查看提交记录，再选择载入对方版本或确认覆盖。`;
   $('conflictModal').classList.add('open');
   $('conflictModal').setAttribute('aria-hidden', 'false');
@@ -695,7 +770,7 @@ async function overwriteRemote() {
 async function deleteRecord(fileName) {
   const rec = records.find((r) => r.__fileName === fileName);
   if (!rec) return;
-  if (!confirm(`确认删除车次「${rec.vehicle}」？该操作会在 GitHub 仓库中删除对应文件，提交历史仍可追溯。`)) return;
+  if (!confirm(`确认删除车次「${rec.vehicle}」？该操作会从团队数据仓库（GitHub）删除对应文件，提交历史仍可追溯。`)) return;
   try {
     await github(`data/${encodeURIComponent(fileName)}`, {
       method: 'DELETE',
@@ -786,8 +861,9 @@ function bind() {
   $('dispatchSearch').addEventListener('input', renderDispatch);
   $('filterProgress').addEventListener('change', renderDispatch);
 
-  $('btnNew').addEventListener('click', () => isConfigured() ? openEditor(null) : (switchView('settings'), toast('请先配置 GitHub 连接', true)));
-  $('btnNewDispatch').addEventListener('click', () => isConfigured() ? openEditor(null) : (switchView('settings'), toast('请先配置 GitHub 连接', true)));
+  const needCfgMsg = MODE === 'proxy' ? '请先填写团队访问口令' : '请先配置 GitHub 连接';
+  $('btnNew').addEventListener('click', () => isConfigured() ? openEditor(null) : (switchView('settings'), toast(needCfgMsg, true)));
+  $('btnNewDispatch').addEventListener('click', () => isConfigured() ? openEditor(null) : (switchView('settings'), toast(needCfgMsg, true)));
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-edit], [data-detail], [data-del]');
     if (!btn) return;
@@ -832,13 +908,80 @@ function bind() {
   $('btnExportCsv').addEventListener('click', () => records.length ? downloadCsv(csvFrom(cols, sortedRecords()), `资料齐全对照表_${todayStr()}.csv`) : toast('暂无数据', true));
   $('btnExportDispatch').addEventListener('click', () => { const l = sortedDispatch(); l.length ? downloadCsv(csvFrom(dispatchCols, l), `出口调度_${todayStr()}.csv`) : toast('暂无调度数据', true); });
 
-  const c = cfg();
   const sc = syncCfg();
+  $('cfgAutoSync').checked = sc.enabled !== false;
+  $('cfgSyncInterval').value = String(sc.interval || 15);
+  $('btnSave').textContent = MODE === 'proxy' ? '保存' : '保存到 GitHub';
+  if (MODE === 'proxy') {
+    $('githubPanel').style.display = 'none';
+    $('proxyPanel').style.display = '';
+    bindProxySettings();
+  } else {
+    $('proxyPanel').style.display = 'none';
+    bindGithubSettings();
+  }
+}
+
+function applyProxyInfo(info) {
+  proxyInfo = info;
+  const link = $('sideBackup');
+  if (link) link.href = `https://github.com/${encodeURIComponent(info.owner)}/${encodeURIComponent(info.repo)}`;
+  $('sideUser').textContent = `当前账号：${actor()}`;
+}
+
+function bindProxySettings() {
+  const c = proxyCfg();
+  $('cfgCode').value = c.code || '';
+  $('cfgName').value = c.name || '';
+  const check = async (code) => {
+    const res = await fetch('api/info', { headers: { 'X-Team-Code': code } });
+    if (res.status === 401) throw new Error('访问口令不正确，请向管理员确认');
+    if (!res.ok) {
+      let detail = '';
+      try { detail = (await res.json()).message || ''; } catch { /* ignore */ }
+      throw new Error(detail || `无法连接同步服务（${res.status}）`);
+    }
+    return res.json();
+  };
+  $('btnProxyTest').addEventListener('click', async () => {
+    const out = $('proxyResult');
+    const code = $('cfgCode').value.trim();
+    if (!code) { out.textContent = '请填写团队访问口令。'; out.className = 'test-result err'; return; }
+    try {
+      const info = await check(code);
+      out.textContent = `口令正确：将同步到 ${info.owner}/${info.repo}（分支 ${info.branch}）。`;
+      out.className = 'test-result ok';
+    } catch (err) { out.textContent = err.message; out.className = 'test-result err'; }
+  });
+  $('proxyForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = $('proxyResult');
+    const code = $('cfgCode').value.trim();
+    const name = $('cfgName').value.trim();
+    if (!code) { out.textContent = '请填写团队访问口令。'; out.className = 'test-result err'; return; }
+    try {
+      const info = await check(code);
+      saveProxyCfg({ code, name });
+      applyProxyInfo(info);
+      $('cfgCode').value = '';
+      out.textContent = '口令已保存，正在载入车次…';
+      out.className = 'test-result ok';
+      renderAll();
+      startAutoSync();
+      await loadRecords();
+      toast('已连接团队数据');
+    } catch (err) {
+      out.textContent = err.message;
+      out.className = 'test-result err';
+    }
+  });
+}
+
+function bindGithubSettings() {
+  const c = cfg();
   $('cfgOwner').value = c.owner || '';
   $('cfgRepo').value = c.repo || '';
   $('cfgBranch').value = c.branch || 'main';
-  $('cfgAutoSync').checked = sc.enabled !== false;
-  $('cfgSyncInterval').value = String(sc.interval || 15);
   $('settingsForm').addEventListener('submit', (e) => {
     e.preventDefault();
     saveCfg({
