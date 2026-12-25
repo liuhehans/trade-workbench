@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#163a35">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="单证调度台">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <title>外贸单证调度台</title>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <div class="side-brand-title">外贸单证调度台</div>
+      <div class="side-brand-sub">外贸台账 · 出口调度</div>
+    </div>
+    <nav class="side-nav">
+      <div class="nav-group-label">工作台</div>
+      <button class="nav-item active" data-view="overview" type="button"><span class="nav-ico">◫</span>总览</button>
+      <button class="nav-item" data-view="todo" type="button"><span class="nav-ico">☑</span>待办<span id="navTodoCount" class="nav-count"></span></button>
+      <div class="nav-group-label">台账与调度</div>
+      <button class="nav-item" data-view="ledger" type="button"><span class="nav-ico">▤</span>资料台账</button>
+      <button class="nav-item" data-view="dispatch" type="button"><span class="nav-ico">▣</span>出口调度</button>
+      <button class="nav-item" data-view="table" type="button"><span class="nav-ico">⊞</span>资料齐全对照表</button>
+      <button class="nav-item" data-view="missing" type="button"><span class="nav-ico">⚠</span>缺失清单</button>
+      <button class="nav-item" data-view="archive" type="button"><span class="nav-ico">▥</span>归档</button>
+      <div class="nav-group-label">系统</div>
+      <button class="nav-item" data-view="settings" type="button"><span class="nav-ico">⚙</span>连接与说明</button>
+    </nav>
+    <div class="side-foot">
+      <div class="side-user" id="sideUser">未连接 GitHub</div>
+      <a id="sideBackup" class="side-backup" href="#" target="_blank" rel="noopener">数据备份（GitHub）</a>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="content-head">
+      <div class="head-left">
+        <button id="btnMenu" class="btn btn-icon" type="button" aria-label="菜单">☰</button>
+        <div id="syncBadge" class="badge badge-off">未连接 GitHub</div>
+      </div>
+      <div class="head-right">
+        <span id="updatedTime" class="updated-time"></span>
+        <button id="btnAutoSync" class="btn btn-sync" type="button" aria-pressed="true">自动同步：开</button>
+        <button id="btnRefresh" class="btn" type="button">刷新</button>
+      </div>
+    </header>
+    <div id="syncNotice" class="sync-notice" role="status" aria-live="polite"></div>
+
+    <main>
+      <section id="view-overview" class="view active">
+        <div class="page-head">
+          <div><h1>总览</h1><p class="sub">单证预警与出口调度实时概览</p></div>
+        </div>
+        <div id="metricGrid" class="metric-grid"></div>
+        <div class="panel">
+          <div class="panel-head"><h2>超期 / 临近单证</h2><span id="dueCount" class="count-tag"></span></div>
+          <div id="dueList" class="due-list"></div>
+        </div>
+        <div class="panel" id="lateDispatchPanel">
+          <div class="panel-head"><h2>发货超 5 天仍未放行车辆</h2><span id="lateDispatchCount" class="count-tag"></span></div>
+          <div id="lateDispatchList" class="due-list"></div>
+        </div>
+      </section>
+
+      <section id="view-todo" class="view">
+        <div class="page-head">
+          <div><h1>待办</h1><p class="sub">未办结仍有缺项的单据，以及尚未放行的车辆</p></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>待跟进单证</h2><span id="todoDocCount" class="count-tag"></span></div>
+          <div id="todoDocList" class="todo-list"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><h2>未放行车辆</h2><span id="todoVehicleCount" class="count-tag"></span></div>
+          <div id="todoVehicleList" class="todo-list"></div>
+        </div>
+      </section>
+
+      <section id="view-ledger" class="view">
+        <div class="page-head page-head-row">
+          <div><h1>资料台账</h1><p class="sub">一行 = 一车货，按截止日升序，最急的排最上面</p></div>
+          <div class="head-actions"><button id="btnExportTable" class="btn" type="button">导出 Excel</button><button id="btnNew" class="btn btn-primary" type="button">＋ 新增资料</button></div>
+        </div>
+        <div class="filter-bar">
+          <input id="searchInput" class="input search" type="search" placeholder="搜索品类、车号、合同编号" aria-label="搜索">
+          <select id="filterChannel" class="input select" aria-label="销售去向"><option value="">全部销售去向</option><option>出口销售</option><option>对内销售</option></select>
+          <select id="filterMode" class="input select" aria-label="采购模式"><option value="">全部采购模式</option><option>A·工厂→盐业→我方</option><option>B·工厂→我方</option></select>
+          <select id="filterStatus" class="input select" aria-label="整体状态"><option value="">全部状态</option><option>缺失</option><option>待补</option><option>齐全</option></select>
+          <button id="btnLedgerRefresh" class="btn" type="button">刷新</button>
+        </div>
+        <div class="toolbar-info"><span id="ledgerCount">共 0 条记录</span><button id="btnCopyTable" class="link-btn" type="button">复制固定表头对照表</button></div>
+        <div id="ledgerWrap" class="table-wrap"></div>
+      </section>
+
+      <section id="view-dispatch" class="view">
+        <div class="page-head page-head-row">
+          <div><h1>出口调度</h1><p class="sub">一行 = 一台车，按发货日期升序排列</p></div>
+          <div class="head-actions"><button id="btnExportDispatch" class="btn" type="button">导出 Excel</button><button id="btnNewDispatch" class="btn btn-primary" type="button">＋ 新增调度</button></div>
+        </div>
+        <div class="filter-bar">
+          <input id="dispatchSearch" class="input search" type="search" placeholder="搜索编号、品类、车号、负责人、目的地" aria-label="搜索调度">
+          <select id="filterProgress" class="input select" aria-label="报关进度"><option value="">全部报关进度</option><option>未发车</option><option>在途</option><option>已放行</option></select>
+          <button id="btnDispatchRefresh" class="btn" type="button">刷新</button>
+        </div>
+        <div class="toolbar-info"><span id="dispatchCount">共 0 条记录</span></div>
+        <div id="dispatchWrap" class="table-wrap"></div>
+      </section>
+
+      <section id="view-table" class="view">
+        <div class="page-head page-head-row">
+          <div><h1>资料齐全对照表</h1><p class="sub">一行 = 一车次，固定表头；状态仅取 已有 / 缺失 / 待补 / 不适用</p></div>
+          <div class="head-actions"><button id="btnCopyTable2" class="btn" type="button">复制表格</button><button id="btnExportCsv" class="btn" type="button">导出 CSV</button></div>
+        </div>
+        <div id="tableWrap" class="table-wrap"></div>
+      </section>
+
+      <section id="view-missing" class="view">
+        <div class="page-head page-head-row">
+          <div><h1>缺失资料清单</h1><p class="sub">仅列「缺失」「待补」项，标注原产地预核实与原产地证申报风险提示</p></div>
+          <div class="head-actions"><button id="btnCopyMissing" class="btn" type="button">复制清单</button></div>
+        </div>
+        <div id="missingWrap" class="missing-wrap"></div>
+      </section>
+
+      <section id="view-archive" class="view">
+        <div class="page-head"><div><h1>归档</h1><p class="sub">整体状态为「齐全」的车次；所有历史改动均保留在 GitHub 提交记录中</p></div></div>
+        <div id="archiveWrap" class="card-list"></div>
+      </section>
+
+      <section id="view-settings" class="view">
+        <div class="page-head"><div><h1>连接与说明</h1><p class="sub">数据全部存放在你自己的 GitHub 私有仓库</p></div></div>
+        <div class="settings-grid">
+          <div class="panel">
+            <h2>GitHub 连接</h2>
+            <p class="hint">前端为纯静态页面，不经过任何第三方服务器；Token 仅保存在当前浏览器本地。</p>
+            <form id="settingsForm" class="form" autocomplete="off">
+              <label class="field"><span>GitHub 用户名（owner）</span><input id="cfgOwner" class="input" type="text" placeholder="your-name" required></label>
+              <label class="field"><span>数据仓库名（建议 Private）</span><input id="cfgRepo" class="input" type="text" placeholder="trade-docs-data" required></label>
+              <label class="field"><span>分支</span><input id="cfgBranch" class="input" type="text" value="main"></label>
+              <label class="field"><span>个人访问令牌（Fine-grained PAT）</span><input id="cfgToken" class="input" type="password" placeholder="github_pat_..." required><small>权限只需该仓库的 Contents: Read and write。留空保存则沿用已存 Token。</small></label>
+              <div class="form-actions"><button id="btnTest" class="btn" type="button">测试连接</button><button class="btn btn-primary" type="submit">保存设置</button></div>
+            </form>
+            <div id="testResult" class="test-result"></div>
+            <div class="sync-settings">
+              <h3>自动同步</h3>
+              <p class="hint">有人保存修改后自动拉取最新版本，无需手动刷新。仅检测目录指纹，默认每 15 秒检查一次，不额外占用大量接口配额。</p>
+              <div class="sync-settings-row">
+                <label class="check-field"><input id="cfgAutoSync" type="checkbox" checked> 开启自动同步</label>
+                <label class="check-field">检查间隔
+                  <select id="cfgSyncInterval" class="input select">
+                    <option value="10">10 秒</option>
+                    <option value="15">15 秒</option>
+                    <option value="30">30 秒</option>
+                    <option value="60">60 秒</option>
+                  </select>
+                </label>
+              </div>
+              <div id="syncStatusLine" class="sync-status-line"></div>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>免费部署与团队协作</h2>
+            <ol class="steps">
+              <li>在 GitHub 新建两个仓库：<strong>公开仓库</strong>放本工作台源码并开启 Pages；<strong>私有仓库</strong>放单证数据（如 <code>trade-docs-data</code>）。</li>
+              <li>源码上传后在 <strong>Settings → Pages → Source</strong> 选 <code>main / root</code>，得到网址 <code>https://用户名.github.io/仓库名/</code>。</li>
+              <li>每位成员生成 Fine-grained PAT，只勾选私有数据仓库的 <strong>Contents: Read and write</strong>，有效期建议 90 天。</li>
+              <li>打开 Pages 网址，在「连接与说明」填入用户名、仓库名与自己的令牌；手机浏览器「添加到主屏幕」即可像 App 使用。</li>
+            </ol>
+            <div class="notice">
+              <strong>数据与边界</strong>
+              <ul>
+                <li>每台车一个 JSON 文件 <code>data/车号.json</code>，调度信息随车次同文件保存，避免两表车号不一致；每次保存生成一次 commit。</li>
+                <li>开启自动同步后，成员保存后其他人在 10～60 秒内自动看到最新数据；正在编辑时不打断，保存时仍由冲突提示保护。</li>
+                <li>不同车次互不干扰；两人同时改同一车次触发冲突提示，可载入对方版本或确认覆盖。</li>
+                <li>不向海关或政务系统提交资料，只做识别整理、核对与留痕。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div id="editorModal" class="modal" aria-hidden="true">
+  <div class="modal-backdrop" data-close="editor"></div>
+  <div class="modal-panel editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorTitle">
+    <div class="modal-head">
+      <div><h2 id="editorTitle">新增资料</h2><p id="editorMeta" class="hint"></p></div>
+      <button class="btn btn-ghost" type="button" data-close="editor">关闭</button>
+    </div>
+    <div class="editor-body">
+      <div class="form-section">
+        <h3>基本信息</h3>
+        <p class="hint">留空自动填「【待人工核对】」，不推测、不编造。</p>
+        <div class="grid-2">
+          <label class="field"><span>品类</span><input id="f_category" class="input" type="text" placeholder="柚子 / 橘子（叶橘）/ 阳光玫瑰 / 西葫芦"></label>
+          <label class="field"><span>车号（境外 / 报关车号）</span><input id="f_vehicle" class="input" type="text"></label>
+          <label class="field"><span>采购模式</span><select id="f_purchaseMode" class="input select"><option value="">未说明</option><option>A·工厂→盐业→我方</option><option>B·工厂→我方</option></select></label>
+          <label class="field"><span>销售去向</span><select id="f_salesChannel" class="input select"><option value="">未说明</option><option>出口销售</option><option>对内销售</option></select></label>
+          <label class="field"><span>采购合同编号</span><input id="f_contractNo" class="input" type="text"></label>
+          <label class="field"><span>销售合同编号</span><input id="f_salesContractNo" class="input" type="text"></label>
+          <label class="field"><span>发票号</span><input id="f_invoiceNo" class="input" type="text"></label>
+          <label class="field"><span>报关单号</span><input id="f_customsNo" class="input" type="text"></label>
+          <label class="field"><span>金额</span><input id="f_amount" class="input" type="text" placeholder="注明币种，例如 USD 12,500"></label>
+          <label class="field"><span>截止日</span><input id="f_deadline" class="input" type="date"></label>
+          <label class="field"><span>买方</span><input id="f_buyer" class="input" type="text"></label>
+          <label class="field"><span>卖方</span><input id="f_seller" class="input" type="text"></label>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <h3>资料项状态</h3>
+        <div id="statusRows" class="status-groups"></div>
+      </div>
+
+      <div class="form-section">
+        <h3>出口调度信息</h3>
+        <p class="hint">与车次同文件保存，通过车号自动关联；用于出口调度表与放行预警。</p>
+        <div class="grid-2">
+          <label class="field"><span>调度编号</span><input id="d_no" class="input" type="text"></label>
+          <label class="field"><span>报关进度</span><select id="d_progress" class="input select"><option value="">未填写</option><option>未发车</option><option>在途</option><option>已放行</option></select></label>
+          <label class="field"><span>件数</span><input id="d_pieces" class="input" type="text"></label>
+          <label class="field"><span>总净重(kg)</span><input id="d_netWeight" class="input" type="text"></label>
+          <label class="field"><span>总毛重(kg)</span><input id="d_grossWeight" class="input" type="text"></label>
+          <label class="field"><span>采购甲方</span><input id="d_purchaseParty" class="input" type="text"></label>
+          <label class="field"><span>发货日期</span><input id="d_shipDate" class="input" type="date"></label>
+          <label class="field"><span>过关时间</span><input id="d_releaseTime" class="input" type="text"></label>
+          <label class="field"><span>国内车号</span><input id="d_domesticVehicle" class="input" type="text"></label>
+          <label class="field"><span>报关负责人</span><input id="d_customsOwner" class="input" type="text"></label>
+          <label class="field"><span>目的地</span><input id="d_destination" class="input" type="text"></label>
+          <label class="field"><span>接货公司</span><input id="d_receiver" class="input" type="text"></label>
+        </div>
+      </div>
+
+      <div class="form-section">
+        <label class="field"><span>备注（缺项原因、下一步动作或待核事项）</span><textarea id="f_note" class="input textarea" rows="3"></textarea></label>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <div class="modal-foot-left">
+        <button id="btnDelete" class="btn btn-danger-ghost" type="button">删除车次</button>
+        <a id="linkHistory" class="link" href="#" target="_blank" rel="noopener">查看 GitHub 提交记录</a>
+      </div>
+      <div class="modal-foot-right">
+        <button class="btn" type="button" data-close="editor">取消</button>
+        <button id="btnSave" class="btn btn-primary" type="button">保存到 GitHub</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="conflictModal" class="modal" aria-hidden="true">
+  <div class="modal-backdrop" data-close="conflict"></div>
+  <div class="modal-panel conflict-panel" role="dialog" aria-modal="true" aria-labelledby="conflictTitle">
+    <div class="modal-head"><h2 id="conflictTitle">保存冲突：同一车次已被他人更新</h2></div>
+    <div class="conflict-body">
+      <p id="conflictDetail" class="hint"></p>
+      <div class="conflict-actions">
+        <button id="btnConflictReload" class="btn" type="button">载入对方版本（放弃我的修改）</button>
+        <button id="btnConflictOverwrite" class="btn btn-danger" type="button">以我的版本覆盖</button>
+        <a id="linkConflictHistory" class="link" href="#" target="_blank" rel="noopener">先查看 GitHub 提交记录</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
