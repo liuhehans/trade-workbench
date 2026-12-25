@@ -135,9 +135,19 @@
       <section id="view-settings" class="view">
         <div class="page-head"><div><h1>连接与说明</h1><p class="sub">数据全部存放在你自己的 GitHub 私有仓库</p></div></div>
         <div class="settings-grid">
-          <div class="panel">
+          <div class="panel" id="proxyPanel" style="display:none">
+            <h2>团队访问口令</h2>
+            <p class="hint">成员无需填写任何 GitHub 令牌：口令校验通过后，由服务端代为读写团队的 GitHub 私有数据仓库。</p>
+            <form id="proxyForm" class="form" autocomplete="off">
+              <label class="field"><span>团队访问口令</span><input id="cfgCode" class="input" type="password" placeholder="向管理员获取" required></label>
+              <label class="field"><span>你的姓名（记为更新人）</span><input id="cfgName" class="input" type="text" placeholder="例如：张三"></label>
+              <div class="form-actions"><button id="btnProxyTest" class="btn" type="button">测试口令</button><button class="btn btn-primary" type="submit">保存并进入</button></div>
+            </form>
+            <div id="proxyResult" class="test-result"></div>
+          </div>
+          <div class="panel" id="githubPanel">
             <h2>GitHub 连接</h2>
-            <p class="hint">前端为纯静态页面，不经过任何第三方服务器；Token 仅保存在当前浏览器本地。</p>
+            <p class="hint">当前为 GitHub Pages 静态模式：请求由浏览器直接发往 GitHub，Token 仅保存在当前浏览器本地。</p>
             <form id="settingsForm" class="form" autocomplete="off">
               <label class="field"><span>GitHub 用户名（owner）</span><input id="cfgOwner" class="input" type="text" placeholder="your-name" required></label>
               <label class="field"><span>数据仓库名（建议 Private）</span><input id="cfgRepo" class="input" type="text" placeholder="trade-docs-data" required></label>
@@ -146,9 +156,26 @@
               <div class="form-actions"><button id="btnTest" class="btn" type="button">测试连接</button><button class="btn btn-primary" type="submit">保存设置</button></div>
             </form>
             <div id="testResult" class="test-result"></div>
+          </div>
+          <div class="panel">
+            <h2>协作方式与边界</h2>
+            <ol class="steps">
+              <li>成员打开同一网址，进入「连接与说明」，填写<strong>团队访问口令</strong>与本人姓名即可开始协同，无需再生成 GitHub 令牌。</li>
+              <li>口令只用于本工作台：校验通过后由服务端代为读写 GitHub 私有数据仓库（如 <code>trade-docs-data</code>），每次保存仍生成一次 commit，可追溯、可回滚。</li>
+              <li>手机浏览器打开同一网址，「添加到主屏幕」即可像 App 一样使用。</li>
+            </ol>
+            <div class="notice">
+              <strong>数据与边界</strong>
+              <ul>
+                <li>每台车一个 JSON 文件 <code>data/车号.json</code>，调度信息随车次同文件保存，避免两表车号不一致；每次保存生成一次 commit。</li>
+                <li>开启自动同步后，成员保存后其他人在 10～60 秒内自动看到最新数据；正在编辑时不打断，保存时仍由冲突提示保护。</li>
+                <li>不同车次互不干扰；两人同时改同一车次触发冲突提示，可载入对方版本或确认覆盖。</li>
+                <li>不向海关或政务系统提交资料，只做识别整理、核对与留痕。</li>
+              </ul>
+            </div>
             <div class="sync-settings">
               <h3>自动同步</h3>
-              <p class="hint">有人保存修改后自动拉取最新版本，无需手动刷新。仅检测目录指纹，默认每 15 秒检查一次，不额外占用大量接口配额。</p>
+              <p class="hint">有人保存修改后自动拉取最新版本，无需手动刷新。仅检测目录指纹，默认每 15 秒检查一次。</p>
               <div class="sync-settings-row">
                 <label class="check-field"><input id="cfgAutoSync" type="checkbox" checked> 开启自动同步</label>
                 <label class="check-field">检查间隔
@@ -161,24 +188,6 @@
                 </label>
               </div>
               <div id="syncStatusLine" class="sync-status-line"></div>
-            </div>
-          </div>
-          <div class="panel">
-            <h2>免费部署与团队协作</h2>
-            <ol class="steps">
-              <li>在 GitHub 新建两个仓库：<strong>公开仓库</strong>放本工作台源码并开启 Pages；<strong>私有仓库</strong>放单证数据（如 <code>trade-docs-data</code>）。</li>
-              <li>源码上传后在 <strong>Settings → Pages → Source</strong> 选 <code>main / root</code>，得到网址 <code>https://用户名.github.io/仓库名/</code>。</li>
-              <li>每位成员生成 Fine-grained PAT，只勾选私有数据仓库的 <strong>Contents: Read and write</strong>，有效期建议 90 天。</li>
-              <li>打开 Pages 网址，在「连接与说明」填入用户名、仓库名与自己的令牌；手机浏览器「添加到主屏幕」即可像 App 使用。</li>
-            </ol>
-            <div class="notice">
-              <strong>数据与边界</strong>
-              <ul>
-                <li>每台车一个 JSON 文件 <code>data/车号.json</code>，调度信息随车次同文件保存，避免两表车号不一致；每次保存生成一次 commit。</li>
-                <li>开启自动同步后，成员保存后其他人在 10～60 秒内自动看到最新数据；正在编辑时不打断，保存时仍由冲突提示保护。</li>
-                <li>不同车次互不干扰；两人同时改同一车次触发冲突提示，可载入对方版本或确认覆盖。</li>
-                <li>不向海关或政务系统提交资料，只做识别整理、核对与留痕。</li>
-              </ul>
             </div>
           </div>
         </div>
