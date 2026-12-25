@@ -1,4 +1,4 @@
-const CACHE = 'trade-workbench-v3';
+const CACHE = 'trade-workbench-v4';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -11,7 +11,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
-  if (url.hostname === 'api.github.com' || event.request.method !== 'GET') return;
+  if (url.hostname === 'api.github.com' || url.pathname.startsWith('/api/') || event.request.method !== 'GET') return;
   event.respondWith(
     fetch(event.request).then((res) => {
       if (res && res.ok) {
